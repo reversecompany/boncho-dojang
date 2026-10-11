@@ -504,6 +504,29 @@ body.sesh main,body.sesh nav.bot{visibility:hidden}
 .game.big .gi{background:var(--green-soft);color:var(--green-deep)}
 .game.big .arrow{color:var(--green-deep)}
 nav.bot button[aria-current="true"] svg{background:var(--green-soft);border-radius:999px;padding:3px 14px;width:auto;box-sizing:content-box}
+/* 목차 작전 v4 */
+.pshelf{grid-template-columns:1fr 1fr;gap:6px}
+.pshelf .srow{grid-column:1/-1;grid-template-columns:54px 1fr}
+.pshelf>.sbtn{position:relative;min-height:46px;padding:5px 8px 5px 26px}
+.pshelf .cn{position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:13px;color:var(--ink2)}
+.pshelf .sbtn.ok .cn,.pshelf .sbtn.no .cn{color:inherit}
+.plan .psub{font-size:13.5px;color:var(--ink2);margin:2px 0 10px}
+.psteps{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:6px}
+.psteps li{display:flex;flex-direction:column;border:1.5px solid var(--line);border-radius:12px;padding:8px 12px 8px 34px;position:relative;background:var(--surface)}
+.psteps li:before{content:'';position:absolute;left:11px;top:50%;width:14px;height:14px;margin-top:-7px;border-radius:50%;border:2px solid var(--line);box-sizing:border-box}
+.psteps li b{font-size:15px}.psteps li small{font-size:12.5px;color:var(--ink2)}
+.psteps li.done{opacity:.55}.psteps li.done:before{background:var(--green);border-color:var(--green)}
+.psteps li.done b{text-decoration:line-through}
+.psteps li.cur{border-color:var(--green);background:var(--green-soft)}.psteps li.cur:before{border-color:var(--green-deep)}
+.sbtn small{display:block;font-size:11px;font-weight:500;color:var(--ink2);margin-top:1px}
+.sbtn.ok small,.sbtn.no small{color:inherit}
+.plist{display:grid;gap:6px;margin:8px 0 12px}
+.prow,.lcard.skel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:9px 12px}
+.lcard.skel{margin-bottom:8px}
+.pn{display:flex;align-items:baseline;gap:8px}.pn .hj{font-size:24px;font-weight:600}.pn b{font-size:15px}
+.pn .num{font-size:13px;color:var(--ink2);min-width:16px}
+.pk{font-size:14px;line-height:1.5;color:var(--ink);margin-top:3px}
+.ssub{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
 </style>
 </head><body>
 
@@ -3302,6 +3325,264 @@ function bindCampaign(){
  const r=$('#cg-re'),f=$('#cg-fin'),n=$('#cg-new');
  if(r)r.onclick=startRetest;if(f)f.onclick=()=>{const fp=finalPending();if(fp)startFinal(fp.n);};if(n)n.onclick=()=>{const g=nextGroup();if(g)startGroup(g);};
  $('#cg-map').onclick=openMap;$('#cg-spit').onclick=openSpitPicker;$('#cg-rush').onclick=startRush;}
+/* ===================== 목차 작전 v4 (2026-10-11) =====================
+   v3이 실패한 이유(실측): 묶음 한 판이 25문항 + 타이핑 뱉기라 길고 아팠고(1장 약재 하나에 10~14번 오답),
+   1장만 반복하다 회피 → 3주 동안 외움 5개, 4~10장은 손도 못 댐.
+   v4 원칙:
+   · 홈엔 "오늘 작전" 하나. 시험 D-day로 하루 새 약재 할당량을 계산해 순서대로 준다(새 약재는 시험 이틀 전까지).
+   · 순서: 뼈대(장·절 이름 + 한자 읽기) → 절 하나짜리 장(5·7·8·9·10) → 3·4·6장 → 1장 → 2장(청열해독은 쪼개서).
+   · 한 판 = 묶음 하나(≤8개), 타이핑 없음. 훑기 1장 → 이름 보고 서랍 → 한자 읽기 → 한자만 보고 서랍(+이전 약재 섞기) → 골라내기.
+   · 서랍 = 1~10장 전부. 배운 장만 절까지 펼쳐지고, 안 배운 장은 장 버튼 하나 → 배울수록 자동으로 어려워진다.
+   · 틀리면 같은 화면에 이유 한 줄, 3문항 뒤 이름 보이게 다시. 최근 6개 중 3개 틀리면 이름을 보여주는 쉬운 모드.
+   · 시험 형식(사용자): 약재 → 장·절이 대부분, 절 → 약재 조금, 순서는 안 나옴. 한자로 나올 수 있어 한자 → 읽기도 연습. */
+const PLAN_ORDER=[5,7,8,9,10,3,4,6,1,2];
+function PL(){const p=STORE.pl||(STORE.pl={});p.g=p.g||{};p.rd=p.rd||{};return p;}
+function addDays(d,n){return dayKey(new Date(d+'T12:00:00').getTime()+n*864e5);}
+function md(d){const[,m,dd]=d.split('-');return`${+m}/${+dd}`;}
+function sortedChs(){return[...scopeChs()].sort((a,b)=>a-b);}
+function planGroups(){const chs=sortedChs(),order=PLAN_ORDER.filter(n=>chs.includes(n)).concat(chs.filter(n=>!PLAN_ORDER.includes(n)));
+ return order.flatMap(n=>chapterGroups(n));}
+function groupDone(g){return!!PL().g[g.id];}
+function learnedSet(){const s=new Set();planGroups().forEach(g=>{if(groupDone(g))g.herbs.forEach(x=>s.add(x.h));});return s;}
+function openSet(extra){const s=new Set();planGroups().forEach(g=>{if(groupDone(g))s.add(g.c.n);});if(extra)s.add(extra);return s;}
+function planDue(){const L=learnedSet(),t=TODAY();
+ return HERBS.filter(x=>{if(!L.has(x.h))return false;const m=mem(x.h);return m.lv<=1?(!m.day||m.day<t):isDue(x.h);});}
+function planInfo(){
+ const t=TODAY(),P=PL(),gs=planGroups(),ex=nextExam(),lastNew=addDays(ex.date,-2);
+ const doneT=gs.filter(g=>P.g[g.id]===t),left=gs.filter(g=>!groupDone(g));
+ const sum=a=>a.reduce((s,g)=>s+g.herbs.length,0),leftH=sum(left),doneTH=sum(doneT);
+ const days=Math.max(1,daysBetween(t,lastNew)+1),quota=Math.ceil((leftH+doneTH)/days);
+ const todo=[];let acc=doneTH;for(const g of left){if(acc>=quota)break;todo.push(g);acc+=g.herbs.length;}
+ return{t,P,gs,ex,lastNew,doneT,left,todo,quota,leftH};}
+function planSteps(){
+ const I=planInfo(),P=I.P,st=[];
+ if(!P.sk||P.sk===I.t)st.push({t:'뼈대: 장·절 이름 + 한자 읽기',s:'모든 것의 지도. 처음 한 번',done:P.sk===I.t,go:startSkel});
+ const due=planDue().length;
+ if(due)st.push({t:`복습 ${due}개`,s:'배운 약재, 한자만 보고 서랍',done:false,go:startReview});
+ else if(P.rv===I.t)st.push({t:'복습',s:'끝',done:true});
+ const gl=g=>`새로: ${g.label}`,gs=g=>`${g.c.n}장 ${g.c.r} · ${g.herbs.length}개`;
+ I.doneT.forEach(g=>st.push({t:gl(g),s:gs(g),done:true}));
+ I.todo.forEach(g=>st.push({t:gl(g),s:gs(g),done:false,go:()=>startPlanGroup(g)}));
+ if(!I.left.length)st.push({t:'실전: 섞어서 20문제',s:'전범위 한자만 + 골라내기',done:P.mk===I.t,go:startMock});
+ return st;}
+function planNext(){return planSteps().find(s=>!s.done)||null;}
+
+/* --- 세션 상태 --- */
+const PS={mode:'',q:[],i:0,first:0,firstOk:0,recent:[],g:null,title:'',open:null,cur:null,autoT:0,quitAt:0,lv0:null,rk0:0};
+function psStart(o){clearTimeout(PS.autoT);Object.assign(PS,{q:[],i:0,first:0,firstOk:0,recent:[],g:null,quitAt:0,lv0:snapLv(),rk0:rank().i},o);
+ SES.on=true;SES.track='unit';$('#session').hidden=false;document.body.style.overflow='hidden';document.body.classList.add('sesh');}
+function psTop(sub){const tot=PS.q.length||1,done=Math.min(PS.i,tot);
+ return`<div class="top"><button class="x" aria-label="종료">✕</button><div class="ttl"><b>${esc(PS.title)}</b><small>${esc(sub||'')}</small></div></div><div class="cbar"><i style="width:${Math.round(done/tot*100)}%"></i></div>`;}
+function psBindX(){$('#session .x').onclick=()=>{const now=Date.now();if(PS.quitAt&&now-PS.quitAt<3000){clearTimeout(PS.autoT);return endSession();}PS.quitAt=now;toast('한 번 더 누르면 종료 (여기까지 기록은 저장됨)');};}
+function easyMode(){const r=PS.recent.slice(-6);return r.length>=4&&r.filter(v=>!v).length>=3;}
+function psDraw(){
+ clearTimeout(PS.autoT);
+ if(PS.i>=PS.q.length)return psEnd();
+ const it=PS.q[PS.i];PS.cur=it;if(!it._re)PS.first++;
+ ({sort:pSort,read:pRead,pick:pPick,chq:pChq,sread:pSread})[it.t](it);
+ const qb=$('#qbox');if(qb)qb.scrollTop=0;}
+function psNext(){PS.i++;psDraw();}
+function psFeed(it,ok,html,xp,key){
+ if(!it._re&&ok)PS.firstOk++;PS.recent.push(ok);
+ if(ok&&xp)award('p4:'+it.t+':'+key,xp);else save();
+ buzz(ok?[25]:[70,40,70]);
+ const f=$('#feed');f.hidden=false;f.className=ok?'ok':'no';
+ f.querySelector('.in').innerHTML=`<div class="verdict">${ok?'정답':'다시 보자'}${ok&&xp?' +'+xp+' XP':''}</div>${html}<button class="btn ${ok?'pri':'red'}" id="next">계속</button>`;
+ $('#next').onclick=()=>{clearTimeout(PS.autoT);psNext();};
+ if(ok&&it.t!=='pick')PS.autoT=setTimeout(()=>{if(PS.cur===it&&$('#next'))psNext();},850);
+ $('#next').focus({preventScroll:true});f.scrollIntoView({block:'end'});}
+function requeue(it,o){if((it._rn||0)>=2)return;PS.q.splice(Math.min(PS.q.length,PS.i+3),0,Object.assign({},it,{_re:1,_rn:(it._rn||0)+1},o||{}));}
+const noYak=s=>s.replace(/藥$/,'');
+function hjGloss(h){return[...h].map(c=>HJ[c]?`<span class="hj">${esc(c)}</span> ${esc(HJ[c][0])} ${esc(HJ[c][1])}`:`<span class="hj">${esc(c)}</span>`).join(' · ');}
+
+/* --- 서랍: 1~10장 전부. 배운 장만 절까지 펼침 --- */
+function pShelf(open){
+ return`<div class="shelf pshelf">${sortedChs().map(n=>{const c=CH.find(z=>z.n===n),multi=c.secs.length>1;
+  if(multi&&open.has(n))return`<div class="srow"><span class="sch"><b>${n}</b>${esc(SHORT_CH[n]||c.r)}</span><div class="ssecs">${c.secs.map((s,si)=>`<button class="sbtn" data-n="${n}" data-si="${si}">${esc(shortSec(c,si))}<small class="hj">${esc(noYak(s.h))}</small></button>`).join('')}</div></div>`;
+  return`<button class="sbtn" data-n="${n}" data-si="${multi?-1:0}"><b class="cn">${n}</b>${esc(SHORT_CH[n]||c.r)}<small class="hj">${esc(noYak(c.h))}</small></button>`;}).join('')}</div>`;}
+/* 약재 → 서랍 */
+function pSort(it){
+ const x=it.x,showR=it.show==='read'||easyMode();
+ $('#session').innerHTML=psTop(`약재 → 장·절 · ${showR?'이름 보고':'한자만 보고'}${it._re?' · 재도전':''}${it.show!=='read'&&showR?' · 쉬운 모드':''}`)+`<div id="qbox"><div class="in">
+  <div class="qbig hj ${x.h.length>3?'md':''}">${esc(x.h)}</div><div class="qsub${showR?'':' muted'}" id="rd">${showR?esc(x.r):'읽기 가림'}</div>
+  ${pShelf(PS.open)}
+  <button class="btn ghost" id="idk" type="button">모르겠다</button>
+ </div></div><div id="feed" hidden><div class="in"></div></div>`;
+ psBindX();
+ const fin=(ok,btn,chOk)=>{
+  document.querySelectorAll('#session .sbtn,#idk').forEach(z=>z.disabled=true);
+  const right=document.querySelector(`#session .sbtn[data-n="${x.ch}"][data-si="${x.si}"]`)||document.querySelector(`#session .sbtn[data-n="${x.ch}"]`);
+  if(right)right.classList.add('ok');if(!ok&&btn)btn.classList.add('no','shake');
+  const rd=$('#rd');rd.textContent=x.r;rd.classList.remove('muted');
+  if(it.mem){if(ok&&!showR)passClean(x.h);else if(!ok)failRecall(x.h);}
+  if(!ok)requeue(it,{show:'read'});
+  const hk=HOOK[x.h];
+  psFeed(it,ok,`<div class="expl">${!ok&&chOk?'장은 맞았는데 절이 달라. ':''}<span class="hj">${esc(x.h)}</span> ${esc(x.r)} → <b>${esc(tocLabel(x))}</b></div>${ok?'':`<div class="hookmini">${hk?hk.k:esc(whySec(x.ch,x.si))}</div>`}`,ok?5:0,x.h);};
+ $('#idk').onclick=()=>fin(false,null,false);
+ document.querySelectorAll('#session .sbtn').forEach(b=>b.onclick=()=>{const n=+b.dataset.n,si=+b.dataset.si;fin(n===x.ch&&si===x.si,b,n===x.ch);});}
+
+/* 한자 → 읽기 4지선다. 오답은 한 글자 겹치는 읽기 위주 */
+function readChoices(x){
+ const used=new Set([x.r]),out=[];
+ const add=(a,k)=>{for(const y of a){if(out.length>=k)break;if(!used.has(y.r)){used.add(y.r);out.push(y.r);}}};
+ add(shuffle(HERBS.filter(y=>y.h!==x.h&&[...y.r].some(c=>x.r.includes(c)))),2);
+ add(shuffle(HERBS.filter(y=>y.ch===x.ch&&Math.abs(y.r.length-x.r.length)<=1)),3);
+ add(shuffle(HERBS.slice()),3);
+ return shuffle(out.concat([x.r]));}
+function pRead(it){
+ const x=it.x,ch=readChoices(x);
+ $('#session').innerHTML=psTop(`한자 → 읽기${it._re?' · 재도전':''}`)+`<div id="qbox"><div class="in">
+  <div class="qbig hj ${x.h.length>3?'md':''}">${esc(x.h)}</div><div class="qsub">어떻게 읽어?</div>
+  <div class="opts two">${ch.map((r,i)=>`<button class="opt" data-i="${i}" data-n="${i+1}">${esc(r)}</button>`).join('')}</div>
+ </div></div><div id="feed" hidden><div class="in"></div></div>`;
+ psBindX();
+ document.querySelectorAll('#session .opt').forEach(b=>b.onclick=()=>{
+  const ok=ch[+b.dataset.i]===x.r;document.querySelectorAll('#session .opt').forEach(z=>{z.disabled=true;if(ch[+z.dataset.i]===x.r)z.classList.add('ok');});
+  if(!ok){b.classList.add('no','shake');requeue(it);}
+  const R=PL().rd,r=R[x.h]||(R[x.h]={o:0,n:0});if(ok)r.o++;else r.n++;
+  psFeed(it,ok,`<div class="expl"><span class="hj">${esc(x.h)}</span> = <b>${esc(x.r)}</b></div><div class="hookmini">${hjGloss(x.h)}</div>`,ok?3:0,x.h);});}
+
+/* 절 → 해당 약재 전부 탭 (시험의 "절 → 약재" 유형) */
+function pickItem(c,si,L,open){
+ const tg=shuffle(secHerbs(c,si).filter(x=>L.has(x.h))).slice(0,6);if(tg.length<3)return null;
+ const sib=HERBS.filter(x=>x.ch===c.n&&x.si!==si&&L.has(x.h)),oth=HERBS.filter(x=>x.ch!==c.n&&open.has(x.ch)&&L.has(x.h));
+ let dis=shuffle(sib).slice(0,Math.min(sib.length,tg.length)).concat(shuffle(oth).slice(0,sib.length?2:4));
+ if(dis.length<3)dis=dis.concat(shuffle(HERBS.filter(x=>x.ch!==c.n&&scopeChs().has(x.ch)&&!dis.includes(x))).slice(0,3-dis.length));
+ return{t:'pick',c,si,tg,dis};}
+function pPick(it){
+ const c=it.c,s=c.secs[it.si],multi=c.secs.length>1,T=new Set(it.tg.map(x=>x.h)),cand=shuffle(it.tg.concat(it.dis)),sel=new Set();
+ $('#session').innerHTML=psTop('절 → 약재 골라내기')+`<div id="qbox"><div class="in">
+  <div class="qprompt">「<span class="hj">${esc(multi?s.h:c.h)}</span> ${esc(multi?s.r:c.r)}」인 것만 전부 탭</div>
+  <div class="muted" style="font-size:13.5px">한자만 보고. 섞인 건 ${multi?'같은 장의 다른 절이거나 ':''}다른 장.</div>
+  <div class="pgrid">${cand.map(x=>`<button class="pc" data-h="${esc(x.h)}"><span class="hj">${esc(x.h)}</span><small></small></button>`).join('')}</div>
+  <div class="opts"><button class="btn pri" id="ok">확인</button></div></div></div><div id="feed" hidden><div class="in"></div></div>`;
+ psBindX();
+ document.querySelectorAll('#session .pc').forEach(b=>b.onclick=()=>{const h=b.dataset.h;if(sel.has(h))sel.delete(h);else sel.add(h);b.classList.toggle('sel');buzz([8]);});
+ $('#ok').onclick=()=>{
+  const wrong=[];document.querySelectorAll('#session .pc').forEach(b=>{const h=b.dataset.h,x=BYNAME[h],inT=T.has(h),on=sel.has(h);b.disabled=true;
+   b.querySelector('small').textContent=x.r+(inT?'':' · '+secShortOf(x));
+   if(inT&&on)b.classList.add('ok');else if(inT){b.classList.add('miss');wrong.push(x);}else if(on){b.classList.add('no');wrong.push(x);}});
+  $('#ok').remove();const ok=!wrong.length;
+  wrong.slice(0,3).forEach((x,k)=>PS.q.splice(Math.min(PS.q.length,PS.i+2+k),0,{t:'sort',x,show:'read',_re:1,_rn:2}));
+  psFeed(it,ok,`<div class="expl">${ok?'전부 정확.':`틀린 것 <b>${wrong.length}개</b>: ${wrong.map(x=>`<span class="hj">${esc(x.h)}</span> ${esc(x.r)} → ${esc(secShortOf(x))}`).join(' · ')}`}</div><div class="muted" style="font-size:13px">초록 = 맞게 고름 · 점선 = 놓침 · 빨강 = 여기 아님</div>`,ok?6:0,c.n+'-'+it.si);};}
+
+/* --- 뼈대: 장·절 이름 --- */
+function nameOf(n,si){const c=CH.find(z=>z.n===n);return si<0?{h:c.h,r:c.r}:{h:c.secs[si].h,r:c.secs[si].r};}
+function pSread(it){
+ const me=nameOf(it.n,it.si),pool=[];CH.filter(c=>scopeChs().has(c.n)).forEach(c=>{pool.push(c.r);c.secs.forEach(s=>pool.push(s.r));});
+ const ch=shuffle([me.r].concat(shuffle([...new Set(pool)].filter(r=>r!==me.r)).sort((a,b)=>Math.abs(a.length-me.r.length)-Math.abs(b.length-me.r.length)).slice(0,3)));
+ $('#session').innerHTML=psTop(`${it.si<0?'장':'절'} 이름 한자 → 읽기${it._re?' · 재도전':''}`)+`<div id="qbox"><div class="in">
+  <div class="qbig hj ${me.h.length>4?'sm':'md'}">${esc(me.h)}</div><div class="qsub">어떻게 읽어?</div>
+  <div class="opts two">${ch.map((r,i)=>`<button class="opt" data-i="${i}" data-n="${i+1}">${esc(r)}</button>`).join('')}</div>
+ </div></div><div id="feed" hidden><div class="in"></div></div>`;
+ psBindX();
+ document.querySelectorAll('#session .opt').forEach(b=>b.onclick=()=>{
+  const ok=ch[+b.dataset.i]===me.r;document.querySelectorAll('#session .opt').forEach(z=>{z.disabled=true;if(ch[+z.dataset.i]===me.r)z.classList.add('ok');});
+  if(!ok){b.classList.add('no','shake');requeue(it);}
+  const k=it.si<0?conceptCh(it.n):conceptSec(it.n,it.si);
+  psFeed(it,ok,`<div class="expl"><span class="hj">${esc(me.h)}</span> = <b>${esc(me.r)}</b> <span class="muted">(제${it.n}장)</span></div><div class="hookmini">${hjGloss(noYak(me.h))}${k&&k.core?'<br>'+k.core:''}</div>`,ok?3:0,it.n+'-'+it.si);});}
+function pChq(it){
+ const c=CH.find(z=>z.n===it.n),s=c.secs[it.si],chs=sortedChs();
+ $('#session').innerHTML=psTop(`이 절은 몇 장?${it._re?' · 재도전':''}`)+`<div id="qbox"><div class="in">
+  <div class="qbig hj sm">${esc(s.h)}</div><div class="qsub muted" id="rd">읽기 가림</div>
+  <div class="opts two">${chs.map(n=>{const z=CH.find(y=>y.n===n);return`<button class="opt" data-c="${n}"><b>${n}</b> ${esc(SHORT_CH[n]||z.r)}<br><small class="muted hj">${esc(noYak(z.h))}</small></button>`;}).join('')}</div>
+ </div></div><div id="feed" hidden><div class="in"></div></div>`;
+ psBindX();
+ document.querySelectorAll('#session .opt').forEach(b=>b.onclick=()=>{
+  const ok=+b.dataset.c===c.n;document.querySelectorAll('#session .opt').forEach(z=>{z.disabled=true;if(+z.dataset.c===c.n)z.classList.add('ok');});
+  if(!ok){b.classList.add('no','shake');requeue(it);}
+  $('#rd').textContent=s.r;$('#rd').classList.remove('muted');
+  const k=conceptSec(c.n,it.si);
+  psFeed(it,ok,`<div class="expl"><span class="hj">${esc(s.h)}</span> ${esc(s.r)} → <b>제${c.n}장 ${esc(c.r)}</b></div>${k&&k.core?`<div class="hookmini">${k.core}</div>`:''}`,ok?3:0,c.n+'-'+it.si);});}
+
+/* --- 판 시작 --- */
+function startSkel(){
+ const chs=sortedChs(),a=shuffle(chs.map(n=>({t:'sread',n,si:-1}))),b=[];
+ chs.forEach(n=>{const c=CH.find(z=>z.n===n);if(c.secs.length>1)c.secs.forEach((s,si)=>{b.push({t:'chq',n,si});b.push({t:'sread',n,si});});});
+ psStart({mode:'skel',title:'뼈대 · 장·절 이름',q:a.concat(shuffle(b)),open:new Set(chs)});
+ $('#session').innerHTML=psTop('먼저 지도 한 장')+`<div id="qbox"><div class="in">
+  <div class="qprompt">목차 뼈대 ${chs.length}장</div>
+  <div class="muted" style="font-size:13.5px;margin-bottom:8px">약재는 이 서랍들에 들어간다. 한자 보고 소리 내서 읽고, 뜻 한 줄만 잡고 넘어가.</div>
+  ${chs.map(n=>{const c=CH.find(z=>z.n===n),k=conceptCh(n);return`<div class="lcard skel"><div class="pn"><b class="num">${n}</b><span class="hj">${esc(c.h)}</span><b>${esc(c.r)}</b></div><div class="pk">${k.core||''}</div>
+   ${c.secs.length>1?`<div class="ssub">${c.secs.map(s=>`<span class="hchip"><span class="hj">${esc(noYak(s.h))}</span><small>${esc(s.r)}</small></span>`).join('')}</div>`:''}</div>`;}).join('')}
+  <div class="opts"><button class="btn pri" id="go">확인 문제 ${PS.q.length}개 (전부 탭)</button></div></div></div>`;
+ psBindX();$('#go').onclick=()=>{buzz([12]);psDraw();};}
+function startPlanGroup(g){
+ const open=openSet(g.c.n),L=learnedSet(),mine=new Set(g.herbs.map(x=>x.h));
+ const prev=shuffle(HERBS.filter(x=>L.has(x.h)&&!mine.has(x.h))).sort((a,b)=>mem(a.h).lv-mem(b.h).lv).slice(0,3);
+ const q=[];
+ shuffle(g.herbs).forEach(x=>q.push({t:'sort',x,show:'read'}));
+ shuffle(g.herbs).forEach(x=>q.push({t:'read',x}));
+ shuffle(g.herbs.concat(prev)).forEach(x=>q.push({t:'sort',x,mem:1}));
+ const pk=pickItem(g.c,g.si,new Set([...L,...mine]),open);if(pk)q.push(pk);
+ psStart({mode:'group',g,title:`${g.c.n}장 · ${g.label}`,q,open});
+ g.herbs.forEach(x=>seeHerb(x.h));save();
+ $('#session').innerHTML=psTop(`먼저 훑기 · 약재 ${g.herbs.length}개`)+`<div id="qbox"><div class="in">
+  <div class="lcard">${conceptBlock(g.c.n,g.si)}</div>
+  <div class="qkind">이번 약재 — 한자 보고 소리 내서 읽고, 왜 여기인지 한 줄만</div>
+  <div class="plist">${g.herbs.map(x=>{const hk=HOOK[x.h];return`<div class="prow"><div class="pn"><span class="hj">${esc(x.h)}</span><b>${esc(x.r)}</b></div><div class="pk">${hk?hk.k:esc(whySec(x.ch,x.si))}</div></div>`;}).join('')}</div>
+  <div class="opts"><button class="btn pri" id="go">시작 · ${q.length}문제, 전부 탭</button></div></div></div>`;
+ psBindX();$('#go').onclick=()=>{buzz([12]);psDraw();};}
+function startReview(){
+ const due=planDue();if(!due.length){toast('오늘 복습할 약재가 없어요');return;}
+ const hs=shuffle(due).sort((a,b)=>mem(a.h).lv-mem(b.h).lv).slice(0,24),open=openSet(),L=learnedSet();
+ const q=shuffle(hs).map(x=>({t:'sort',x,mem:1}));
+ shuffle(hs).slice(0,Math.min(4,Math.floor(hs.length/3))).forEach((x,k)=>q.splice(3+k*4,0,{t:'read',x}));
+ const cnt={};hs.forEach(x=>{const k=x.ch+'-'+x.si;cnt[k]=(cnt[k]||0)+1;});
+ const top=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0];if(top){const[n,si]=top.split('-').map(Number);const pk=pickItem(CH.find(z=>z.n===n),si,L,open);if(pk)q.push(pk);}
+ psStart({mode:'review',title:'복습 · 한자만 보고',q,open});psDraw();}
+function startMock(){
+ const L=learnedSet(),pool=HERBS.filter(x=>L.has(x.h));
+ if(pool.length<8){toast('묶음을 두세 개 배우면 열려요');return;}
+ const weak=shuffle(pool).sort((a,b)=>mem(a.h).lv-mem(b.h).lv).slice(0,12),rest=shuffle(pool.filter(x=>!weak.includes(x))).slice(0,8);
+ const q=shuffle(weak.concat(rest)).map(x=>({t:'sort',x,mem:1})),open=new Set(sortedChs());
+ const secs=[];CH.forEach(c=>c.secs.forEach((s,si)=>{if(scopeChs().has(c.n))secs.push([c,si]);}));
+ shuffle(secs).map(([c,si])=>pickItem(c,si,L,open)).filter(Boolean).slice(0,2).forEach((pk,k)=>q.splice(8+k*8,0,pk));
+ psStart({mode:'mock',title:'실전 · 섞어서',q,open});psDraw();}
+
+/* --- 판 끝 --- */
+function psEnd(){
+ clearTimeout(PS.autoT);const t=TODAY(),P=PL();
+ if(PS.mode==='group')P.g[PS.g.id]=t;
+ if(PS.mode==='skel')P.sk=t;
+ if(PS.mode==='review'&&!planDue().length)P.rv=t;
+ if(PS.mode==='mock')P.mk=t;
+ save();
+ const acc=PS.first?Math.round(PS.firstOk/PS.first*100):0,lv1=snapLv();
+ const newPass=HERBS.filter(x=>lv1[x.h]===2&&(PS.lv0[x.h]||0)<2).length,newMem=HERBS.filter(x=>lv1[x.h]>=3&&(PS.lv0[x.h]||0)<lv1[x.h]).length;
+ const rk1=rank().i,nx=planNext();
+ buzz([30,40,30,40,80]);burst(50);
+ $('#session').innerHTML=`<div id="qbox"><div class="result pop">
+  <div class="rmascot">${mascotSVG(rk1,acc>=80?'excited':'happy','msvg jump')}</div>
+  <div class="big">${({skel:'뼈대 끝',group:'묶음 끝',review:'복습 끝',mock:'실전 끝'})[PS.mode]||'끝'}</div>
+  <div class="rtiles"><div class="rtile"><b>${acc}%</b><span>첫 시도 정답</span></div><div class="rtile"><b>+${newPass}</b><span>당일통과</span></div><div class="rtile xp"><b>+${newMem}</b><span>외움</span></div></div>
+  ${planBar()}
+  <div class="say" style="font-size:14.5px">${PS.mode==='skel'?'이제 약재를 이 서랍에 하나씩 넣는다.':newMem?'어제 넣은 게 오늘도 튀어나왔다 — 이게 진짜 외운 것.':'오늘 맞힌 건 내일 복습에서 한 번 더 맞히면 "외움".'}</div>
+  ${nx?`<button class="btn pri" id="go">다음: ${esc(nx.t)}</button>`:'<div class="say">오늘 작전 끝.</div>'}<button class="btn ghost" id="quit">도장으로</button></div></div>`;
+ const fin=cb=>{if(rk1>PS.rk0&&rk1>(STORE.rk2||0))showRankUp(PS.rk0,rk1,cb);else cb();};
+ const go=$('#go');if(go)go.onclick=()=>fin(()=>{const s=planNext();if(s)s.go();else endSession();});
+ $('#quit').onclick=()=>fin(endSession);}
+function planBar(){
+ const tot=HERBS.filter(x=>scopeChs().has(x.ch)),m=tot.filter(x=>mem(x.h).lv>=3).length,p=tot.filter(x=>mem(x.h).lv===2).length,l=tot.filter(x=>mem(x.h).lv>=1).length;
+ const w=v=>(v/tot.length*100).toFixed(1)+'%';
+ return`<div class="lvbar"><i class="m" style="width:${w(m)}"></i><i class="p" style="width:${w(p)}"></i><i class="l" style="width:${w(Math.max(0,l-m-p))}"></i></div>
+ <div class="lvleg"><span><i class="m"></i>외움 ${m}</span><span><i class="p"></i>당일통과 ${p}</span><span><i class="l"></i>배움 ${l}</span><span class="muted">/ ${tot.length}개</span></div>`;}
+
+/* --- 홈 카드 --- */
+function planCard(){
+ const I=planInfo(),st=planSteps(),nx=st.find(s=>!s.done);
+ return`<div class="camp plan">
+  <div class="ch"><b>목차 작전 · ${esc(I.ex.name)} D-${dday(I.ex.date)}</b></div>
+  ${planBar()}
+  <div class="psub">${I.left.length?`하루 약 <b>${I.quota}개</b>씩 → ${md(I.lastNew)}까지 새 약재 끝, 마지막엔 섞어서 실전`:'새 약재 끝. 매일 복습 + 실전만.'}</div>
+  <ol class="psteps">${st.map(s=>`<li class="${s.done?'done':s===nx?'cur':''}"><b>${esc(s.t)}</b><small>${esc(s.s)}</small></li>`).join('')}</ol>
+  ${nx?`<button class="btn pri" id="pl-go">${esc(nx.t)} 시작</button>`:`<div class="say" style="text-align:center">오늘 작전 끝. 내일 복습이 기다려요.</div>${I.left.length?`<button class="btn" id="pl-more">한 묶음 더: ${esc(I.left[0].label)}</button>`:''}`}
+  <div class="cmini"><button class="chip" id="pl-mock">섞어서 실전</button><button class="chip" id="cg-map">목차 지도</button><button class="chip" id="pl-skel">뼈대 다시</button></div>
+ </div>`;}
+function bindPlan(){
+ const go=$('#pl-go');if(go)go.onclick=()=>{buzz([15]);const s=planNext();if(s)s.go();};
+ const more=$('#pl-more');if(more)more.onclick=()=>{const g=planInfo().left[0];if(g)startPlanGroup(g);};
+ $('#pl-mock').onclick=startMock;$('#cg-map').onclick=openMap;$('#pl-skel').onclick=startSkel;}
 /* ===================== 각론 (효능·주치·성미·귀경·용량·기원) =====================
    청열약 암기장을 이 앱으로 통합 + 2장 4~5절·3장·4~10장을 교재에서 옮겨 추가 (bg_kak.js).
    문항 키: ge:효능 떠올리기(자기채점) · gj:주치→약재 · gn:성미·귀경 · gd:용량 · go:기원 */
@@ -3411,7 +3692,7 @@ const HJLABEL=c=>HJ[c]?HJ[c][0]+' '+HJ[c][1]:c;
    "큰 쪽만 남기는" 식으로 합쳐서, 두 곳에서 푼 XP가 서로 지워졌다.)
    오래된 로그는 arch(일별 합계)로 접어 보관하고, archUntil 이전 시각의 로그는 arch가 대표한다. */
 const KEY='bonchodojang-v1';
-const DEF=()=>({v:2,srs:{},log:[],days:{},arch:{},archUntil:0,goal:60,scope:'mid',rankSeen:0,toc:{},snd:true,hist:{},updated:0,mem:{},lg:{},rk2:0,fd:{},gsc:''});
+const DEF=()=>({v:2,srs:{},log:[],days:{},arch:{},archUntil:0,goal:60,scope:'mid',rankSeen:0,toc:{},snd:true,hist:{},updated:0,mem:{},lg:{},rk2:0,fd:{},gsc:'',pl:{g:{},rd:{}}});
 const LOG_MAX=3000,LOG_KEEP=2500;
 let STORE=DEF();
 const logCmp=(x,y)=>x[0]-y[0]||(x[1]<y[1]?-1:x[1]>y[1]?1:0);// 시각→키 순, 어느 기기에서 정렬해도 같은 순서
@@ -3669,13 +3950,7 @@ function wrongLabel(it){
 
 /* ===================== 홈 ===================== */
 /* 지금 할 가장 좋은 한 판: 재시험 → 새 묶음 → 뱉기 */
-function nextAction(){
- const due=dueHerbs(),ng=nextGroup();
- if(due.length)return{t:`오늘 재시험 ${due.length}개`,s:'어제 넣은 걸 뱉어서 "외움"으로',go:()=>startRetest()};
- const fp=finalPending();if(fp)return{t:`제${fp.n}장 ${fp.r} 최종 확인`,s:'장 전체 뱉기 + 한자만 보고 서랍',go:()=>startFinal(fp.n)};
- if(ng)return{t:`새로 배우기 · ${ng.c.r}`,s:`${ng.label} · 약재 ${ng.herbs.length}개`,go:()=>startGroup(ng)};
- const secs=[];SCOPES[STORE.scope].chs.forEach(n=>CH.find(c=>c.n===n).secs.forEach((s,si)=>secs.push([n,si])));const [n,si]=pick(secs);
- return{t:'뱉기 챌린지',s:'절 하나 통째로 쏟아내기',go:()=>startSpit(n,si)};}
+function nextAction(){const st=planNext();if(st)return{t:st.t,s:st.s,go:st.go};return{t:'섞어서 실전',s:'배운 약재를 한자만 보고',go:startMock};}
 function todayCTA(){const a=nextAction();return`<button class="cta" id="cta"><span><b>${esc(a.t)}</b><small>${esc(a.s)}</small></span><i>시작</i></button>`;}
 /* 맨 위 = 약동이 성장 카드: 지금 레벨 · 다음 진화까지 남은 XP(몇 판) · 오늘 목표 · 18단계 사다리 */
 function heroCard(rk,st,d){
@@ -3696,7 +3971,6 @@ function heroCard(rk,st,d){
    <div class="hs goalmini"><span>오늘 <b>${d.xp}</b>/${STORE.goal} XP</span><div class="pbar"><i style="width:${gp}%"></i></div></div>
    <div class="hs"><b>${totalXP().toLocaleString()}</b> XP</div>
   </div>
-  ${todayCTA()}
   <div class="ladder" id="ladder">${RANK_INFO.map((r,i)=>`<button class="lstep ${i<rk.i?'done':i===rk.i?'cur':'lock'}${r.aura?' legend':''}" data-rk="${i}">${mascotSVG(i,'idle','msvg')}<b>${esc(r.n)}</b><small>${i<=rk.i?'Lv.'+(i+1):(RANK_NEED[i]/1000).toFixed(RANK_NEED[i]<10000?1:0)+'k'}</small></button>`).join('')}</div>
  </div>`;}
 function renderHome(){
@@ -3705,9 +3979,9 @@ function renderHome(){
  $('#home').innerHTML=`
  ${window.SITE?'':`<a class="movebn" href="https://reversecompany.github.io/boncho-dojang/" target="_blank" rel="noopener"><b>본초 도장이 앱으로 이사했어요</b><span>홈 화면 아이콘 · 알림 · 진도 그대로 →</span></a>`}
  ${heroCard(rk,st,d)}
+ ${planCard()}
  ${scoreWidgets()}
- ${campaignCard()}
- <div class="sechead">문제 훈련</div>
+ <div class="sechead">자유 연습</div>
  <div class="games">
   <button class="game big" data-tr="mix"><span class="gi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 3l14 9-14 9z"/></svg></span><span><b>바로 시작</b><br><small>복습 + 새 문제 섞어서 10문제</small></span><span class="arrow">→</span>${due?`<span class="due-badge">복습 ${due}</span>`:''}</button>
   <button class="game" data-tr="gak"><span class="gi" style="background:var(--amber-soft);color:var(--gold)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 3h6v4l4 10a3 3 0 0 1-3 4H8a3 3 0 0 1-3-4l4-10z"/><path d="M8 13h8"/></svg></span><b>각론 훈련</b><small>효능·주치·성미·용량·기원</small></button>
@@ -3721,7 +3995,7 @@ function renderHome(){
  const lad=$('#ladder'),cur=lad&&lad.querySelector('.cur');if(cur)lad.scrollLeft=cur.offsetLeft-lad.clientWidth/2+cur.clientWidth/2;
  $('#hm').onclick=()=>{const m=$('#hm .msvg');if(m){m.classList.remove('jump');void m.getBoundingClientRect();m.classList.add('jump');}buzz([15]);toast(pick(['오늘도 한 판 하고 가요.','진화까지 조금만 더!','약재가 기다리고 있어요.','한 묶음만 하면 기분 좋아집니다.']));};
  $('#home').querySelectorAll('[data-sc]').forEach(b=>b.onclick=()=>{STORE.scope=b.dataset.sc;save();renderHome();});
- bindScoreWidgets();bindCampaign();
+ bindScoreWidgets();bindPlan();
  $('#home').querySelectorAll('[data-rk]').forEach(b=>b.onclick=()=>{const i=+b.dataset.rk,r=RANK_INFO[i];toast(i<=rk.i?`Lv.${i+1} ${r.n} — ${r.d}`:`Lv.${i+1} ${r.n} (${r.who}) · 누적 ${RANK_NEED[i].toLocaleString()} XP — ${(RANK_NEED[i]-totalXP()).toLocaleString()} XP 남음`);});
  const ru=$('#rankup');if(!SES.on&&rk.i>(STORE.rk2||0)&&(!ru||ru.hidden))showRankUp(STORE.rk2||0,rk.i,renderHome);
  $('#home').querySelectorAll('[data-tr]').forEach(b=>b.onclick=()=>{
@@ -3825,7 +4099,7 @@ function weakLabel(k){
 
 /* ===================== 진도 코드 (서버 없이 기기 간 옮기기) ===================== */
 async function packProgress(){
- const raw=JSON.stringify({srs:STORE.srs,log:STORE.log,arch:STORE.arch,archUntil:STORE.archUntil,goal:STORE.goal,scope:STORE.scope,toc:STORE.toc,rankSeen:STORE.rankSeen,snd:STORE.snd,hist:STORE.hist,updated:STORE.updated,mem:STORE.mem,lg:STORE.lg,rk2:STORE.rk2,fd:STORE.fd});
+ const raw=JSON.stringify({srs:STORE.srs,log:STORE.log,arch:STORE.arch,archUntil:STORE.archUntil,goal:STORE.goal,scope:STORE.scope,toc:STORE.toc,rankSeen:STORE.rankSeen,snd:STORE.snd,hist:STORE.hist,updated:STORE.updated,mem:STORE.mem,lg:STORE.lg,rk2:STORE.rk2,fd:STORE.fd,pl:STORE.pl});
  let bytes=new TextEncoder().encode(raw),pre='BCDJ0:';
  if(window.CompressionStream){try{const cs=new CompressionStream('gzip');const w=cs.writable.getWriter();w.write(bytes);w.close();bytes=new Uint8Array(await new Response(cs.readable).arrayBuffer());pre='BCDJ1:';}catch(e){}}
  let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode.apply(null,bytes.subarray(i,i+8192));
@@ -3860,6 +4134,11 @@ function mergeStore(a,b){
  m.mem=m.mem||{};for(const k in(b.mem||{})){const x=m.mem[k],y=b.mem[k];if(!x||(y.t||0)>(x.t||0))m.mem[k]=y;}// 약재별 기억 단계: 더 나중에 바뀐 쪽
  m.lg=m.lg||{};for(const k in(b.lg||{}))if(!m.lg[k])m.lg[k]=b.lg[k];
  m.rk2=Math.max(m.rk2||0,b.rk2||0);
+ // 목차 작전 v4: 끝낸 묶음은 먼저 끝낸 날, 날짜 표시는 늦은 쪽, 읽기 기록은 더 많이 푼 쪽
+ {const x=m.pl||{},y=b.pl||{},o={g:Object.assign({},y.g||{}),rd:Object.assign({},x.rd||{})};
+  for(const k in(x.g||{}))if(!o.g[k]||x.g[k]<o.g[k])o.g[k]=x.g[k];
+  for(const k in(y.rd||{})){const a=o.rd[k],c=y.rd[k];if(!a||(c.o+c.n)>(a.o+a.n))o.rd[k]=c;}
+  ['sk','rv','mk'].forEach(k=>{const v=[x[k],y[k]].filter(Boolean).sort();if(v.length)o[k]=v[v.length-1];});m.pl=o;}
  m.fd=m.fd||{};for(const k in(b.fd||{}))if(!m.fd[k]||b.fd[k]>m.fd[k])m.fd[k]=b.fd[k];
  m.hist=m.hist||{};for(const k in(b.hist||{})){const x=m.hist[k],y=b.hist[k];m.hist[k]=x?{toc:Math.max(x.toc,y.toc),total:Math.max(x.total,y.total)}:y;}
  m.updated=Math.max(a.updated||0,b.updated||0);
