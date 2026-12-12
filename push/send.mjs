@@ -8,7 +8,7 @@ const base = process.env.COACH_URL;                    // …/exec?secret=…
 webpush.setVapidDetails('https://reversecompany.github.io/boncho-dojang/', process.env.VAPID_PUBLIC, process.env.VAPID_PRIVATE);
 
 let subs = JSON.parse(process.env.SUBSCRIPTIONS || '[]');
-try { subs = subs.concat(await (await fetch(base + '&action=subs')).json()); } catch (e) { console.log('subs fetch fail', e.message); }
+try { subs = subs.concat(await (await fetch(base + '&action=subs', { signal: AbortSignal.timeout(30000) })).json()); } catch (e) { console.log('subs fetch fail', e.message); }
 subs = subs.filter((s, i, a) => a.findIndex(t => t.endpoint === s.endpoint) === i);
 
 const kst = new Date(Date.now() + 9 * 3600e3);
@@ -19,8 +19,14 @@ const seed = [...today].reduce((a, c) => a + c.charCodeAt(0), 0);
 const pick = arr => arr[seed % arr.length];
 
 let title = '약동이', body = process.env.FORCE_TEXT || '';
+let props = null;
 if (!body) {
-  const props = await (await fetch(base)).json();
+  // 앱스 스크립트가 늦거나 죽어도 30초 뒤 기본 문구로 보냄 (전엔 5분 기다리다 실패)
+  try { props = await (await fetch(base, { signal: AbortSignal.timeout(30000) })).json(); }
+  catch (e) { console.log('coach fetch fail', e.message); }
+  if (!props) body = '오늘의 본초 한 판, 아직이라면 재시험 하나만 — 5분 컷.';
+}
+if (!body) {
   let s = {};
   try { s = JSON.parse(props.snapshot || '{}'); } catch (_) {}
   const fresh = s.today === today;
